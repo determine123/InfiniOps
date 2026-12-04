@@ -17,7 +17,7 @@ std::vector<at::Tensor> mha_varlen_fwd(
     bool return_softmax, std::optional<at::Generator> generator,
     std::optional<at::Tensor>& flash_attn_mars_ext);
 
-std::vector<at::Tensor> mha_varlen_fwd(
+inline std::vector<at::Tensor> mha_varlen_fwd(
     at::Tensor& q, const at::Tensor& k, const at::Tensor& v,
     std::optional<at::Tensor>& out, const at::Tensor& cu_seqlens_q,
     const at::Tensor& cu_seqlens_k, std::optional<at::Tensor>& seqused_k,
