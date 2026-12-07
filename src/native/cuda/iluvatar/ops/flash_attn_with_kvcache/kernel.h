@@ -39,6 +39,49 @@ class Operator<FlashAttnWithKvcache, Device::Type::kIluvatar>
   using FlashAttnWithKvcache::FlashAttnWithKvcache;
   using FlashAttnWithKvcache::operator();
 
+  template <typename Lengths>
+  static bool supports(const Tensor q, Tensor k_cache, Tensor v_cache,
+                       const std::optional<Tensor> k,
+                       const std::optional<Tensor> v,
+                       const std::optional<Tensor> rotary_cos,
+                       const std::optional<Tensor> rotary_sin,
+                       const Lengths cache_seqlens,
+                       const std::optional<Tensor> cache_batch_idx,
+                       const std::optional<Tensor> cache_leftpad,
+                       const std::optional<Tensor> block_table,
+                       const std::optional<Tensor> alibi_slopes,
+                       const std::optional<double> softmax_scale,
+                       const bool causal,
+                       const std::vector<int64_t> window_size,
+                       const double softcap, const bool rotary_interleaved,
+                       const int64_t num_splits, const bool return_softmax_lse,
+                       Tensor out, std::optional<Tensor> softmax_lse) {
+    if constexpr (std::is_convertible_v<Lengths, int64_t>) {
+      return false;
+    } else {
+      if (!FlashAttnWithKvcache::supports(
+              q, k_cache, v_cache, k, v, rotary_cos, rotary_sin, cache_seqlens,
+              cache_batch_idx, cache_leftpad, block_table, alibi_slopes,
+              softmax_scale, causal, window_size, softcap, rotary_interleaved,
+              num_splits, return_softmax_lse, out, softmax_lse)) {
+        return false;
+      }
+      const std::optional<Tensor> lengths{cache_seqlens};
+      return (q.size(3) == 64 || q.size(3) == 128) && q.size(1) == 1 && !k &&
+             !v && !rotary_cos && !rotary_sin && lengths.has_value() &&
+             !cache_batch_idx && !cache_leftpad && block_table.has_value() &&
+             causal && window_size == std::vector<int64_t>({-1, -1}) &&
+             softcap == 0.0 && !return_softmax_lse && !softmax_lse &&
+             (!alibi_slopes || alibi_slopes->ndim() == 1);
+    }
+  }
+
+  static bool supports(const Tensor, Tensor, Tensor,
+                       const std::optional<Tensor>,
+                       const std::optional<Tensor>, const int64_t, Tensor) {
+    return false;
+  }
+
   std::size_t workspace_size_in_bytes() const override {
     return static_cast<std::size_t>(kMaxSplits) * q_shape_[0] * q_shape_[2] *
            (head_size_ + 2) * sizeof(float);
