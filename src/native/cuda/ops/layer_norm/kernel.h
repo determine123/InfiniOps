@@ -2,7 +2,10 @@
 #define INFINI_OPS_CUDA_LAYER_NORM_KERNEL_H_
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <optional>
@@ -16,6 +19,9 @@
 #include "native/cuda/ops/layer_norm/kernel.cuh"
 #include "native/cuda/runtime_utils.h"
 #include "tensor.h"
+#ifdef INFINIOPS_ENABLE_NT_LAYERNORM_R23
+#include "nt_layer_norm_r23b.h"
+#endif
 
 namespace infini::ops {
 namespace cuda_layer_norm_detail {
@@ -220,6 +226,120 @@ class CudaLayerNorm : public LayerNorm {
     if (!rows_) return;
 
     auto stream = static_cast<typename Backend::Stream>(stream_ ? stream_ : 0);
+
+#ifdef INFINIOPS_ENABLE_NT_LAYERNORM_R23
+    if ((input_meta_.dtype() == DataType::kBFloat16 ||
+         input_meta_.dtype() == DataType::kFloat16) &&
+        std::getenv("R23_NATIVE_LAYERNORM") == nullptr) {
+      uint64_t shape_3d[3] = {1, 1, static_cast<uint64_t>(layout_.dim)};
+      int64_t in_st_3d[3] = {0, 0,
+                             static_cast<int64_t>(
+                                 layout_.input_strides[layout_.rank - 1])};
+      int64_t out_st_3d[3] = {0, 0,
+                              static_cast<int64_t>(
+                                  layout_.out_strides[layout_.rank - 1])};
+      bool collapsed_ok = true;
+      if (layout_.rank == 1) {
+        // Already (1, 1, D)
+      } else if (layout_.rank == 2) {
+        shape_3d[1] = static_cast<uint64_t>(layout_.shape[0]);
+        in_st_3d[1] = static_cast<int64_t>(layout_.input_strides[0]);
+        out_st_3d[1] = static_cast<int64_t>(layout_.out_strides[0]);
+      } else if (layout_.rank == 3) {
+        shape_3d[0] = static_cast<uint64_t>(layout_.shape[0]);
+        shape_3d[1] = static_cast<uint64_t>(layout_.shape[1]);
+        in_st_3d[0] = static_cast<int64_t>(layout_.input_strides[0]);
+        in_st_3d[1] = static_cast<int64_t>(layout_.input_strides[1]);
+        out_st_3d[0] = static_cast<int64_t>(layout_.out_strides[0]);
+        out_st_3d[1] = static_cast<int64_t>(layout_.out_strides[1]);
+      } else {
+        // Collapse contiguous outer axes [0 .. rank-2] into <= 2 outer axes.
+        std::vector<uint64_t> o_sh;
+        std::vector<int64_t> o_ist, o_ost;
+        for (unsigned ax = 0; ax + 1 < layout_.rank; ++ax) {
+          uint64_t d = static_cast<uint64_t>(layout_.shape[ax]);
+          int64_t is = static_cast<int64_t>(layout_.input_strides[ax]);
+          int64_t os = static_cast<int64_t>(layout_.out_strides[ax]);
+          if (d == 1) continue;
+          if (!o_sh.empty() &&
+              o_ist.back() == static_cast<int64_t>(d) * is &&
+              o_ost.back() == static_cast<int64_t>(d) * os) {
+            o_sh.back() *= d;
+            o_ist.back() = is;
+            o_ost.back() = os;
+          } else {
+            o_sh.push_back(d);
+            o_ist.push_back(is);
+            o_ost.push_back(os);
+          }
+        }
+        if (o_sh.size() <= 2) {
+          if (o_sh.size() == 1) {
+            shape_3d[1] = o_sh[0];
+            in_st_3d[1] = o_ist[0];
+            out_st_3d[1] = o_ost[0];
+          } else if (o_sh.size() == 2) {
+            shape_3d[0] = o_sh[0];
+            shape_3d[1] = o_sh[1];
+            in_st_3d[0] = o_ist[0];
+            in_st_3d[1] = o_ist[1];
+            out_st_3d[0] = o_ost[0];
+            out_st_3d[1] = o_ost[1];
+          }
+        } else {
+          collapsed_ok = false;
+        }
+      }
+
+      if (collapsed_ok) {
+        NineToothedStream nt_stream{stream};
+        const int nt_dtype =
+            (input_meta_.dtype() == DataType::kBFloat16) ? 9 : 8;
+        uint64_t wb_shape[3] = {1, 1, static_cast<uint64_t>(layout_.dim)};
+        int64_t w_strides[3] = {0, 0,
+                                static_cast<int64_t>(layout_.weight_stride)};
+        int64_t b_strides[3] = {
+            0, 0,
+            static_cast<int64_t>(bias ? layout_.bias_stride
+                                      : layout_.weight_stride)};
+        float eps_val = eps_;
+        float hb_val = bias.has_value() ? 1.0f : 0.0f;
+
+        NineToothedTensor x_nt{const_cast<void*>(input.data()), shape_3d,
+                               in_st_3d};
+        NineToothedTensor w_nt{const_cast<void*>(weight.data()), wb_shape,
+                               w_strides};
+        NineToothedTensor b_nt{
+            const_cast<void*>(bias ? bias->data() : weight.data()), wb_shape,
+            b_strides};
+        NineToothedTensor eps_nt{&eps_val, nullptr, nullptr};
+        NineToothedTensor hb_nt{&hb_val, nullptr, nullptr};
+        NineToothedTensor out_nt{out.data(), shape_3d, out_st_3d};
+
+        auto rc = launch_nt_layer_norm_r23b(
+            nt_stream, x_nt, x_nt, w_nt, b_nt, eps_nt, hb_nt, out_nt, nt_dtype);
+        if (rc != 0) {
+          throw std::runtime_error(
+              "R23-B launch_nt_layer_norm_r23b failed with non-zero rc");
+        }
+        if (std::getenv("R23_TRACE_NT_LN") != nullptr) {
+          static std::atomic<int> logged{0};
+          if (logged.fetch_add(1) < 4) {
+            std::fprintf(stderr,
+                         "[R23B_NT_LN_HIT] dtype=%d shape=(%llu,%llu,%llu) "
+                         "has_bias=%d\n",
+                         nt_dtype,
+                         static_cast<unsigned long long>(shape_3d[0]),
+                         static_cast<unsigned long long>(shape_3d[1]),
+                         static_cast<unsigned long long>(shape_3d[2]),
+                         bias.has_value() ? 1 : 0);
+          }
+        }
+        return;
+      }
+    }
+#endif
+
     switch (input_meta_.dtype()) {
       case DataType::kFloat16:
         LaunchKernel<TypeMapType<Backend::kDeviceType, DataType::kFloat16>>(

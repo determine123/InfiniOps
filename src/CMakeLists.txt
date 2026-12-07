@@ -1441,6 +1441,24 @@ if(INFINIOPS_ENABLE_NT_CONV2D_R14)
     target_link_libraries(infiniops PRIVATE "${_nt_pack_r14_lib}" "${_nt_conv_r14_lib}")
 endif()
 
+option(INFINIOPS_ENABLE_NT_LAYERNORM_R23 "Enable NineToothed R23-B LayerNorm AOT kernel" OFF)
+set(NT_LAYERNORM_R23_DIR "" CACHE PATH "Directory containing nt_layer_norm_r23b.h and libnt_layer_norm_r23b.so")
+if(INFINIOPS_ENABLE_NT_LAYERNORM_R23)
+    if(NOT NT_LAYERNORM_R23_DIR)
+        message(FATAL_ERROR "INFINIOPS_ENABLE_NT_LAYERNORM_R23=ON requires NT_LAYERNORM_R23_DIR")
+    endif()
+    set(_nt_ln_r23_hdr "${NT_LAYERNORM_R23_DIR}/nt_layer_norm_r23b.h")
+    set(_nt_ln_r23_lib "${NT_LAYERNORM_R23_DIR}/libnt_layer_norm_r23b.so")
+    foreach(_nt_r23_req IN ITEMS "${_nt_ln_r23_hdr}" "${_nt_ln_r23_lib}")
+        if(NOT EXISTS "${_nt_r23_req}")
+            message(FATAL_ERROR "INFINIOPS_ENABLE_NT_LAYERNORM_R23=ON missing required AOT artifact: ${_nt_r23_req}")
+        endif()
+    endforeach()
+    target_compile_definitions(infiniops PRIVATE INFINIOPS_ENABLE_NT_LAYERNORM_R23)
+    target_include_directories(infiniops PRIVATE "${NT_LAYERNORM_R23_DIR}")
+    target_link_libraries(infiniops PRIVATE "${_nt_ln_r23_lib}")
+endif()
+
 if(GENERATE_OPERATOR_CALL_INSTANTIATIONS)
     target_sources(infiniops PRIVATE
         "${PROJECT_SOURCE_DIR}/generated/src/cache_clear_dispatch.cc")
@@ -1486,6 +1504,12 @@ if(GENERATE_OPERATOR_CALL_INSTANTIATIONS)
             list(APPEND _iluvatar_call_instantiation_include_flags
                 "-I${NT_PACK_PATCH_EMBED_R14_DIR}"
                 "-I${NT_CONV2D_R14_DIR}")
+        endif()
+        if(INFINIOPS_ENABLE_NT_LAYERNORM_R23)
+            list(APPEND _iluvatar_call_instantiation_defs
+                -DINFINIOPS_ENABLE_NT_LAYERNORM_R23)
+            list(APPEND _iluvatar_call_instantiation_include_flags
+                "-I${NT_LAYERNORM_R23_DIR}")
         endif()
 
         set(ILUVATAR_CALL_INSTANTIATION_OBJECTS)
@@ -1677,6 +1701,12 @@ if(GENERATE_PYTHON_BINDINGS)
                 "-I${NT_PACK_PATCH_EMBED_R14_DIR}"
                 "-I${NT_CONV2D_R14_DIR}")
         endif()
+        if(INFINIOPS_ENABLE_NT_LAYERNORM_R23)
+            list(APPEND _iluvatar_dispatch_defs
+                -DINFINIOPS_ENABLE_NT_LAYERNORM_R23)
+            list(APPEND _iluvatar_dispatch_include_flags
+                "-I${NT_LAYERNORM_R23_DIR}")
+        endif()
 
         set(ILUVATAR_DISPATCH_OBJECTS)
         set(_iluvatar_dispatch_object_dir "${CMAKE_CURRENT_BINARY_DIR}/iluvatar_dispatch_objs")
@@ -1768,6 +1798,11 @@ if(GENERATE_PYTHON_BINDINGS)
         target_compile_definitions(ops PRIVATE INFINIOPS_ENABLE_NT_CONV2D_R14)
         target_include_directories(ops PRIVATE "${NT_PACK_PATCH_EMBED_R14_DIR}" "${NT_CONV2D_R14_DIR}")
         target_link_libraries(ops PRIVATE "${_nt_pack_r14_lib}" "${_nt_conv_r14_lib}")
+    endif()
+    if(INFINIOPS_ENABLE_NT_LAYERNORM_R23)
+        target_compile_definitions(ops PRIVATE INFINIOPS_ENABLE_NT_LAYERNORM_R23)
+        target_include_directories(ops PRIVATE "${NT_LAYERNORM_R23_DIR}")
+        target_link_libraries(ops PRIVATE "${_nt_ln_r23_lib}")
     endif()
 
     # Cambricon generated dispatch is compiled into the Python extension and
