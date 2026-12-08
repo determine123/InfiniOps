@@ -31,12 +31,19 @@ def arrangement(x_red, x_out, w, b, eps, has_bias, out):
     xo_t = x_out.tile((1, 1, BLOCK_N))
     xo_t.dtype = xo_t.dtype.squeeze(0).squeeze(0)
 
-    # w, b: (1, 1, D) with strides (0, 0, stride_wb) -> broadcast to (B, S, ceil(D / BLOCK_N))
-    w_t = w.tile((1, 1, BLOCK_N)).expand((out_t.shape[0], out_t.shape[1], -1))
-    w_t.dtype = w_t.dtype.squeeze(0).squeeze(0)
-
-    b_t = b.tile((1, 1, BLOCK_N)).expand((out_t.shape[0], out_t.shape[1], -1))
-    b_t.dtype = b_t.dtype.squeeze(0).squeeze(0)
+    # w, b: 1D (D,) -> broadcast to (B, S, ceil(D / BLOCK_N)), inner (BLOCK_N,)
+    w_t = (
+        w.tile((BLOCK_N,))
+        .unsqueeze(0)
+        .unsqueeze(0)
+        .expand((out_t.shape[0], out_t.shape[1], -1))
+    )
+    b_t = (
+        b.tile((BLOCK_N,))
+        .unsqueeze(0)
+        .unsqueeze(0)
+        .expand((out_t.shape[0], out_t.shape[1], -1))
+    )
 
     # x_red: full-row reduction tiles (ceil(D / BLOCK_N),) of (BLOCK_N,) for every output CTA
     xr_t = (
@@ -81,8 +88,8 @@ def premake(dtype):
     tensors = (
         Tensor(3, dtype=dtype, other=0),
         Tensor(3, dtype=dtype, other=0),
-        Tensor(3, dtype=dtype, other=0),
-        Tensor(3, dtype=dtype, other=0),
+        Tensor(1, dtype=dtype, other=0),
+        Tensor(1, dtype=dtype, other=0),
         Tensor(0, dtype=ninetoothed.float32),
         Tensor(0, dtype=ninetoothed.float32),
         Tensor(3, dtype=dtype),
@@ -156,11 +163,8 @@ def run_tier1():
                 eps=eps,
             )
 
-            w_3d = torch.as_strided(w_1d, (1, 1, D), (0, 0, w_1d.stride(0)))
             b_src = b_1d if use_bias else w_1d
-            b_3d = torch.as_strided(b_src, (1, 1, D), (0, 0, b_src.stride(0)))
-
-            kernel(x, x, w_3d, b_3d, float(eps), 1.0 if use_bias else 0.0, out)
+            kernel(x, x, w_1d, b_src, float(eps), 1.0 if use_bias else 0.0, out)
             torch.cuda.synchronize()
 
             out_f32 = out.float()

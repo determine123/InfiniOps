@@ -303,11 +303,9 @@ class CudaLayerNorm : public LayerNorm {
         NineToothedStream nt_stream{stream};
         const int nt_dtype =
             (input_meta_.dtype() == DataType::kBFloat16) ? 9 : 8;
-        uint64_t wb_shape[3] = {1, 1, static_cast<uint64_t>(layout_.dim)};
-        int64_t w_strides[3] = {0, 0,
-                                static_cast<int64_t>(layout_.weight_stride)};
-        int64_t b_strides[3] = {
-            0, 0,
+        uint64_t wb_shape[1] = {static_cast<uint64_t>(layout_.dim)};
+        int64_t w_strides[1] = {static_cast<int64_t>(layout_.weight_stride)};
+        int64_t b_strides[1] = {
             static_cast<int64_t>(bias ? layout_.bias_stride
                                       : layout_.weight_stride)};
         float eps_val = eps_;
