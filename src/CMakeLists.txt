@@ -1483,6 +1483,23 @@ if(INFINIOPS_ENABLE_NT_R25_PERF)
     target_link_libraries(infiniops PRIVATE "${_nt_conv_r18_lib}" "${_nt_add_r16_lib}" "${_nt_silu_r22_lib}")
 endif()
 
+option(INFINIOPS_ENABLE_NT_R26_FA "Enable NineToothed R26 universal 5D FlashAttention AOT kernel" OFF)
+set(NT_FA_R26_DIR "" CACHE PATH "Directory containing nt_fa_r26.h and libnt_fa_r26.so")
+if(INFINIOPS_ENABLE_NT_R26_FA)
+    if(NOT NT_FA_R26_DIR)
+        message(FATAL_ERROR "INFINIOPS_ENABLE_NT_R26_FA=ON requires NT_FA_R26_DIR")
+    endif()
+    set(_nt_fa_r26_lib "${NT_FA_R26_DIR}/libnt_fa_r26.so")
+    foreach(_nt_r26_req IN ITEMS "${NT_FA_R26_DIR}/nt_fa_r26.h" "${_nt_fa_r26_lib}")
+        if(NOT EXISTS "${_nt_r26_req}")
+            message(FATAL_ERROR "INFINIOPS_ENABLE_NT_R26_FA=ON missing required AOT artifact: ${_nt_r26_req}")
+        endif()
+    endforeach()
+    target_compile_definitions(infiniops PRIVATE INFINIOPS_ENABLE_NT_R26_FA)
+    target_include_directories(infiniops PRIVATE "${NT_FA_R26_DIR}")
+    target_link_libraries(infiniops PRIVATE "${_nt_fa_r26_lib}")
+endif()
+
 if(GENERATE_OPERATOR_CALL_INSTANTIATIONS)
     target_sources(infiniops PRIVATE
         "${PROJECT_SOURCE_DIR}/generated/src/cache_clear_dispatch.cc")
@@ -1540,6 +1557,12 @@ if(GENERATE_OPERATOR_CALL_INSTANTIATIONS)
                 -DINFINIOPS_ENABLE_NT_R25_PERF)
             list(APPEND _iluvatar_call_instantiation_include_flags
                 "-I${NT_CONV_R18_DIR}" "-I${NT_ADD_R16_DIR}" "-I${NT_SILU_R22_DIR}")
+        endif()
+        if(INFINIOPS_ENABLE_NT_R26_FA)
+            list(APPEND _iluvatar_call_instantiation_defs
+                -DINFINIOPS_ENABLE_NT_R26_FA)
+            list(APPEND _iluvatar_call_instantiation_include_flags
+                "-I${NT_FA_R26_DIR}")
         endif()
 
         set(ILUVATAR_CALL_INSTANTIATION_OBJECTS)
@@ -1743,6 +1766,12 @@ if(GENERATE_PYTHON_BINDINGS)
             list(APPEND _iluvatar_dispatch_include_flags
                 "-I${NT_CONV_R18_DIR}" "-I${NT_ADD_R16_DIR}" "-I${NT_SILU_R22_DIR}")
         endif()
+        if(INFINIOPS_ENABLE_NT_R26_FA)
+            list(APPEND _iluvatar_dispatch_defs
+                -DINFINIOPS_ENABLE_NT_R26_FA)
+            list(APPEND _iluvatar_dispatch_include_flags
+                "-I${NT_FA_R26_DIR}")
+        endif()
 
         set(ILUVATAR_DISPATCH_OBJECTS)
         set(_iluvatar_dispatch_object_dir "${CMAKE_CURRENT_BINARY_DIR}/iluvatar_dispatch_objs")
@@ -1844,6 +1873,11 @@ if(GENERATE_PYTHON_BINDINGS)
         target_compile_definitions(ops PRIVATE INFINIOPS_ENABLE_NT_R25_PERF)
         target_include_directories(ops PRIVATE "${NT_CONV_R18_DIR}" "${NT_ADD_R16_DIR}" "${NT_SILU_R22_DIR}")
         target_link_libraries(ops PRIVATE "${_nt_conv_r18_lib}" "${_nt_add_r16_lib}" "${_nt_silu_r22_lib}")
+    endif()
+    if(INFINIOPS_ENABLE_NT_R26_FA)
+        target_compile_definitions(ops PRIVATE INFINIOPS_ENABLE_NT_R26_FA)
+        target_include_directories(ops PRIVATE "${NT_FA_R26_DIR}")
+        target_link_libraries(ops PRIVATE "${_nt_fa_r26_lib}")
     endif()
 
     # Cambricon generated dispatch is compiled into the Python extension and
