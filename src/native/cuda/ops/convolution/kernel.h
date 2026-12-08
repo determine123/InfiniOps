@@ -23,6 +23,9 @@
 #include "nt_pack_patch_embed_r14.h"
 #include "nt_gemm_conv2d_r14_verify.h"
 #endif
+#ifdef INFINIOPS_ENABLE_NT_R25_PERF
+#include "nt_conv2d_r18.h"
+#endif
 
 namespace infini::ops {
 
@@ -138,11 +141,21 @@ if (metadata.spatial_ndim == 2 && metadata.groups == 1 && bias.has_value() &&
     NineToothedTensor bias_nt{const_cast<void*>(bias->data()), bias_shape, bias_strides};
     NineToothedTensor out_nt{out.data(), out_shape, out_strides};
 
-    auto rc_conv = launch_nt_gemm_conv2d_r14_verify(
-        nt_stream, lhs_nt, rhs_nt, bias_nt, out_nt, nt_dtype);
+    int rc_conv = 0;
+#ifdef INFINIOPS_ENABLE_NT_R25_PERF
+    if (std::getenv("R25_CONV_TC") != nullptr) {
+      rc_conv = nt_conv2d_r18_launch(
+          static_cast<void*>(cuda_stream), (nt_dtype == 9) ? 1 : 0,
+          B, P, K, N, d_lhs, weight.data(), bias->data(), out.data());
+    } else
+#endif
+    {
+      rc_conv = launch_nt_gemm_conv2d_r14_verify(
+          nt_stream, lhs_nt, rhs_nt, bias_nt, out_nt, nt_dtype);
+    }
     cudaFreeAsync(d_lhs, cuda_stream);
     if (rc_conv == 0) return;
-    throw std::runtime_error("R14-B nt_gemm_conv2d_r14_verify launch failed");
+    throw std::runtime_error("R14-B/R25 nt_conv2d launch failed");
   }
 }
 #endif
