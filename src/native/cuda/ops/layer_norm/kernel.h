@@ -308,8 +308,8 @@ class CudaLayerNorm : public LayerNorm {
         int64_t b_strides[1] = {
             static_cast<int64_t>(bias ? layout_.bias_stride
                                       : layout_.weight_stride)};
-        float eps_val = eps_;
-        float hb_val = bias.has_value() ? 1.0f : 0.0f;
+        double eps_val = static_cast<double>(eps_);
+        double hb_val = bias.has_value() ? 1.0 : 0.0;
 
         NineToothedTensor x_nt{const_cast<void*>(input.data()), shape_3d,
                                in_st_3d};
