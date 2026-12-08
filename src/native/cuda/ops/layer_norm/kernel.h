@@ -228,9 +228,17 @@ class CudaLayerNorm : public LayerNorm {
     auto stream = static_cast<typename Backend::Stream>(stream_ ? stream_ : 0);
 
 #ifdef INFINIOPS_ENABLE_NT_LAYERNORM_R23
+    const char* r23_ln_env = std::getenv("R23_NATIVE_LAYERNORM");
+    const bool r23_force_native =
+        (r23_ln_env != nullptr && r23_ln_env[0] != '\0' &&
+         std::strcmp(r23_ln_env, "0") != 0);
+    // Multi-CTA per row (dim > 1024) must not run in-place (input == out) to
+    // prevent cross-CTA read/write races; single-CTA (dim <= 1024) is race-free.
+    const bool r23_alias_safe =
+        (input.data() != out.data()) || (layout_.dim <= 1024);
     if ((input_meta_.dtype() == DataType::kBFloat16 ||
          input_meta_.dtype() == DataType::kFloat16) &&
-        std::getenv("R23_NATIVE_LAYERNORM") == nullptr) {
+        !r23_force_native && r23_alias_safe) {
       uint64_t shape_3d[3] = {1, 1, static_cast<uint64_t>(layout_.dim)};
       int64_t in_st_3d[3] = {0, 0,
                              static_cast<int64_t>(

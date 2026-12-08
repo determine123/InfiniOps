@@ -20,7 +20,7 @@ import ninetoothed
 import ninetoothed.language as ntl
 from ninetoothed import Tensor
 
-BLOCK_N = 256
+BLOCK_N = 1024
 
 
 def arrangement(x_red, x_out, w, b, eps, has_bias, out):
