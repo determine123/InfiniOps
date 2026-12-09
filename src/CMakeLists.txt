@@ -1854,6 +1854,9 @@ if(GENERATE_PYTHON_BINDINGS)
     else()
         install(TARGETS infinirt infiniops ops DESTINATION .)
     endif()
+    if(INFINIOPS_ENABLE_NT_CONV2D_R14)
+        install(FILES "${_nt_pack_r14_lib}" "${_nt_conv_r14_lib}" DESTINATION .)
+    endif()
 
     file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/__init__.py" "")
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/__init__.py" DESTINATION .)
@@ -1884,6 +1887,10 @@ install(TARGETS infiniops
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
+if(INFINIOPS_ENABLE_NT_CONV2D_R14)
+    install(FILES "${_nt_pack_r14_lib}" "${_nt_conv_r14_lib}"
+        DESTINATION ${CMAKE_INSTALL_LIBDIR})
+endif()
 
 install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" "${PROJECT_SOURCE_DIR}/THIRD_PARTY.txt"
     DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/InfiniOps")
