@@ -14,6 +14,7 @@
 #include "aclnnop/aclnn_incre_flash_attention_v4.h"
 #include "base/flash_attn_with_kvcache.h"
 #include "native/ascend/common.h"
+#include "native/ascend/error_.h"
 #include "native/ascend/workspace_pool_.h"
 #include "operator.h"
 

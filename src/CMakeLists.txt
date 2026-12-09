@@ -495,6 +495,31 @@ if(WITH_ASCEND)
     target_compile_definitions(infiniops PUBLIC WITH_ASCEND=1)
     target_sources(infiniops PRIVATE ${ASCEND_SOURCES})
 
+    # Optional NineToothed Ascend 3-ops AOT (Convolution 6D Pack + LayerNorm + Gelu)
+    option(INFINIOPS_ENABLE_NT_ASCEND_3OPS
+           "Enable NineToothed Ascend AOT for Convolution, LayerNorm, and Gelu" OFF)
+    set(INFINIOPS_NT_ASCEND_AOT_DIR "" CACHE PATH
+        "Directory containing NineToothed Ascend AOT headers and libnt_*_ascend.so")
+    if(INFINIOPS_ENABLE_NT_ASCEND_3OPS)
+        if(NOT INFINIOPS_NT_ASCEND_AOT_DIR)
+            message(FATAL_ERROR "INFINIOPS_NT_ASCEND_AOT_DIR must be set when INFINIOPS_ENABLE_NT_ASCEND_3OPS=ON")
+        endif()
+        target_compile_definitions(infiniops PUBLIC INFINIOPS_ENABLE_NT_ASCEND_3OPS=1)
+        target_include_directories(infiniops PUBLIC "${INFINIOPS_NT_ASCEND_AOT_DIR}")
+        foreach(_nt_ascend_lib
+                libnt_pack_patch_embed_ascend.so
+                libnt_layer_norm_ascend.so
+                libnt_gelu_tanh_ascend.so
+                libnt_gelu_exact_ascend.so)
+            if(NOT EXISTS "${INFINIOPS_NT_ASCEND_AOT_DIR}/${_nt_ascend_lib}")
+                message(FATAL_ERROR "Missing NineToothed Ascend AOT library: ${INFINIOPS_NT_ASCEND_AOT_DIR}/${_nt_ascend_lib}")
+            endif()
+            target_link_libraries(infiniops PUBLIC "${INFINIOPS_NT_ASCEND_AOT_DIR}/${_nt_ascend_lib}")
+            install(FILES "${INFINIOPS_NT_ASCEND_AOT_DIR}/${_nt_ascend_lib}"
+                    DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+        endforeach()
+    endif()
+
     # Resolve the driver lib dir two levels above the toolkit root.
     get_filename_component(ASCEND_ROOT "${ASCEND_HOME}/../.." ABSOLUTE)
 
