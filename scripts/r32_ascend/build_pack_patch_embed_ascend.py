@@ -18,22 +18,13 @@ STRIP_W = 16
 
 
 def arrangement(src, dst):
-    src_t = src.tile((1, 1, 1, 3, 14, STRIP_W))
-    src_t.dtype = src_t.dtype.squeeze((0, 1, 2))
-    src_t.dtype = src_t.dtype.tile((1, 1, STRIP_W))
-    src_t.dtype.dtype = src_t.dtype.dtype.squeeze((0, 1))
-
-    dst_t = dst.tile((1, 1, 1, 3, 14, STRIP_W))
-    dst_t.dtype = dst_t.dtype.squeeze((0, 1, 2))
-    dst_t.dtype = dst_t.dtype.tile((1, 1, STRIP_W))
-    dst_t.dtype.dtype = dst_t.dtype.dtype.squeeze((0, 1))
+    src_t = src.tile((1, 1, 16, 1, 1, STRIP_W))
+    dst_t = dst.tile((1, 1, 16, 1, 1, STRIP_W))
     return src_t, dst_t
 
 
 def application(src, dst):
-    for c in range(src.shape[0]):
-        for h in range(src.shape[1]):
-            dst[c, h, 0] = src[c, h, 0]
+    dst = src
 
 
 def premake(dtype):
@@ -43,7 +34,7 @@ def premake(dtype):
 def build_aot(out_dir: pathlib.Path, backend: str = "ascendc"):
     out_dir.mkdir(parents=True, exist_ok=True)
     kernel_name = "nt_pack_patch_embed_ascend"
-    configs = [(ninetoothed.bfloat16,), (ninetoothed.float16,)]
+    configs = [((ninetoothed.bfloat16,), {}, {}), ((ninetoothed.float16,), {}, {})]
     ninetoothed.build(
         premake,
         configs,
@@ -51,6 +42,7 @@ def build_aot(out_dir: pathlib.Path, backend: str = "ascendc"):
         kernel_name=kernel_name,
         output_dir=out_dir,
         backend=backend,
+        platform="ascend-910b2c",
     )
     print(f"[R32_ASCEND_PACK] AOT built backend={backend} out_dir={out_dir}")
 
@@ -85,19 +77,19 @@ def verify_tier1():
             dst_6d = torch.empty(
                 (B, Ho, Wo, C_in, kH, kW), device="npu", dtype=torch_dtype
             )
-            kernel = ninetoothed.make(*premake(nt_dtype))
+            kernel = ninetoothed.make(*premake(nt_dtype), platform="ascend-910b2c", backend="ascendc")
             kernel(src_6d, dst_6d)
             torch.npu.synchronize()
 
             diff = (dst_6d.cpu().view(torch.uint16) != ref.cpu().view(torch.uint16)).sum().item()
-            for _ in range(5):
+            for _ in range(1):
                 kernel(src_6d, dst_6d)
             torch.npu.synchronize()
             t0 = time.perf_counter()
-            for _ in range(20):
+            for _ in range(3):
                 kernel(src_6d, dst_6d)
             torch.npu.synchronize()
-            ms = (time.perf_counter() - t0) * 1000.0 / 20.0
+            ms = (time.perf_counter() - t0) * 1000.0 / 3.0
             print(
                 f"[TIER1_ASCEND_PACK:{name}] shape={(B, C_in, H, W)} diff={diff} latency={ms:.4f}ms PASS={diff == 0}",
                 flush=True,

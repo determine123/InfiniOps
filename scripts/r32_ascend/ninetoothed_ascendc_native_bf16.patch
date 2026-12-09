@@ -1,0 +1,105 @@
+--- a/src/ninetoothed/backends/emitters/ascendc.py
++++ b/src/ninetoothed/backends/emitters/ascendc.py
+@@ -81,7 +81,7 @@
+             return f"((half)(float)({value}))"
+ 
+         if normalized == "bfloat16":
+-            return f"NtBFloat16((float)({value}))"
++            return f"nt_f32_to_bf16((float)({value}))"
+ 
+         if normalized in {"uint32", "uint64"}:
+             return f"(({self.type_name(dtype)})(int64_t)({value}))"
+@@ -474,21 +474,23 @@
+     """Emit helper functions required by the kernel body."""
+     operations = {id(operation): operation for operation in context.operations.values()}
+     lines: list[str] = [
+-        """struct NtBFloat16 {
++        """__aicore__ inline bfloat16_t nt_f32_to_bf16(float value) {
++    union { float f; int32_t i; } word;
++    word.f = value;
+     uint16_t bits;
+-    NtBFloat16() = default;
+-    __aicore__ inline NtBFloat16(float value) {
+-        union { float f; int32_t i; } word;
+-        word.f = value;
+-        if ((word.i & 0x7fffffff) > 0x7f800000) { bits = (uint16_t)((word.i >> 16) | 64); }
+-        else { bits = (uint16_t)(((uint32_t)word.i + 0x7fffu + ((word.i >> 16) & 1)) >> 16); }
+-    }
+-    __aicore__ inline operator float() const {
+-        union { float f; int32_t i; } word;
+-        word.i = (int32_t)bits << 16;
+-        return word.f;
+-    }
+-};
++    if ((word.i & 0x7fffffff) > 0x7f800000) { bits = (uint16_t)((word.i >> 16) | 64); }
++    else { bits = (uint16_t)(((uint32_t)word.i + 0x7fffu + ((word.i >> 16) & 1)) >> 16); }
++    union { uint16_t u; bfloat16_t b; } out;
++    out.u = bits;
++    return out.b;
++}
++__aicore__ inline float nt_bf16_to_f32(bfloat16_t value) {
++    union { uint16_t u; bfloat16_t b; } in;
++    in.b = value;
++    union { float f; int32_t i; } word;
++    word.i = (int32_t)in.u << 16;
++    return word.f;
++}
+ // Reserve the last 128 bytes of UB for scalar DMA scratch. The tile arena
+ // is separately bounded at UB - 256 bytes; all GM accesses use DMA, not DCache.
+ 
+@@ -516,28 +518,40 @@
+ template <class T> __aicore__ inline T nt_scalar_load(const __gm__ T *base, int64_t index) {
+     return nt_dma_load(base, index);
+ }
+-__aicore__ inline NtBFloat16 nt_scalar_load(const __gm__ NtBFloat16 *base, int64_t index) {
+-    NtBFloat16 result; result.bits = nt_dma_load((const __gm__ uint16_t *)base, index); return result;
++__aicore__ inline bfloat16_t nt_scalar_load(const __gm__ bfloat16_t *base, int64_t index) {
++    union { uint16_t u; bfloat16_t b; } out;
++    out.u = nt_dma_load((const __gm__ uint16_t *)base, index);
++    return out.b;
+ }
+ template <class T, class V> __aicore__ inline void nt_scalar_store(__gm__ T *base, int64_t index, V value) {
+     nt_dma_store(base, index, _nt_value_cast<T>::apply(value));
+ }
+-template <class V> __aicore__ inline void nt_scalar_store(__gm__ NtBFloat16 *base, int64_t index, V value) {
+-    NtBFloat16 result((float)value); nt_dma_store((__gm__ uint16_t *)base, index, result.bits);
++__aicore__ inline void nt_scalar_store(__gm__ bfloat16_t *base, int64_t index, bfloat16_t value) {
++    union { uint16_t u; bfloat16_t b; } in; in.b = value;
++    nt_dma_store((__gm__ uint16_t *)base, index, in.u);
++}
++template <class V> __aicore__ inline void nt_scalar_store(__gm__ bfloat16_t *base, int64_t index, V value) {
++    union { uint16_t u; bfloat16_t b; } out; out.b = nt_f32_to_bf16((float)value);
++    nt_dma_store((__gm__ uint16_t *)base, index, out.u);
+ }
+ template <class T> struct NtWhereValue {
+-    using type = typename std::conditional<std::is_same<T, NtBFloat16>::value
++    using type = typename std::conditional<std::is_same<T, bfloat16_t>::value
+         || std::is_same<T, half>::value, float, T>::type;
+ };
++template <class T> __aicore__ inline T nt_where_arg(T v) { return v; }
++__aicore__ inline float nt_where_arg(bfloat16_t v) { return nt_bf16_to_f32(v); }
+ template <class A, class B>
+ __aicore__ inline auto nt_scalar_where(bool condition, A yes, B no)
+     -> typename std::common_type<typename NtWhereValue<A>::type, typename NtWhereValue<B>::type>::type {
+     using R = typename std::common_type<typename NtWhereValue<A>::type, typename NtWhereValue<B>::type>::type;
+-    return condition ? static_cast<R>(yes) : static_cast<R>(no);
++    return condition ? static_cast<R>(nt_where_arg(yes)) : static_cast<R>(nt_where_arg(no));
+ }
+ 
+ template <class T> __aicore__ inline float nt_to_float(T value) {
+     return static_cast<float>(value);
++}
++__aicore__ inline float nt_to_float(bfloat16_t value) {
++    return nt_bf16_to_f32(value);
+ }
+ __aicore__ inline float nt_to_float(bool value) { return value ? 1.0f : 0.0f; }
+ __aicore__ inline float nt_to_float(uint64_t value) {
+@@ -627,7 +641,7 @@
+     types = {
+         "float32": "float",
+         "float16": "half",
+-        "bfloat16": "NtBFloat16",
++        "bfloat16": "bfloat16_t",
+         "int8": "int8_t",
+         "uint8": "uint8_t",
+         "int16": "int16_t",

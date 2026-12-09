@@ -66,7 +66,7 @@ def premake_exact(dtype):
 
 def build_aot(out_dir: pathlib.Path, backend: str = "ascendc"):
     out_dir.mkdir(parents=True, exist_ok=True)
-    configs = [(ninetoothed.bfloat16,), (ninetoothed.float16,)]
+    configs = [((ninetoothed.bfloat16,), {}, {}), ((ninetoothed.float16,), {}, {})]
     for suffix, fn in (("tanh", premake_tanh), ("exact", premake_exact)):
         ninetoothed.build(
             fn,
@@ -75,6 +75,7 @@ def build_aot(out_dir: pathlib.Path, backend: str = "ascendc"):
             kernel_name=f"nt_gelu_{suffix}_ascend",
             output_dir=out_dir,
             backend=backend,
+        platform="ascend-910b2c",
         )
     print(f"[R32_ASCEND_GELU] AOT built (tanh+exact) backend={backend} out_dir={out_dir}")
 
@@ -100,7 +101,7 @@ def verify_tier1():
                 out = torch.empty_like(x)
                 ref = F.gelu(x.float(), approximate=approx)
 
-                kernel = ninetoothed.make(*pm_fn(nt_dtype))
+                kernel = ninetoothed.make(*pm_fn(nt_dtype), platform="ascend-910b2c", backend="ascendc")
                 kernel(x, out)
                 torch.npu.synchronize()
 
@@ -110,10 +111,10 @@ def verify_tier1():
                 ok = cos > 0.9995 and rel_l2 < 5e-3
 
                 t0 = time.perf_counter()
-                for _ in range(20):
+                for _ in range(1):
                     kernel(x, out)
                 torch.npu.synchronize()
-                ms = (time.perf_counter() - t0) * 1000.0 / 20.0
+                ms = (time.perf_counter() - t0) * 1000.0 / 1.0
                 print(
                     f"[TIER1_ASCEND_GELU:{approx}:{name}] n={n} cos={cos:.7f} "
                     f"rel_L2={rel_l2:.3e} latency={ms:.4f}ms PASS={ok}",

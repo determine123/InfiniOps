@@ -45,7 +45,7 @@ class Operator<Gelu, Device::Type::kAscend> : public Gelu {
                   Tensor out) const override {
 #ifdef INFINIOPS_ENABLE_NT_ASCEND_3OPS
     auto stream =
-        reinterpret_cast<NineToothedStream>(Runtime<Device::Type::kAscend>::CurrentStream());
+        reinterpret_cast<NineToothedStream>(stream_);
     uint64_t shape[1] = {static_cast<uint64_t>(out.numel())};
     int64_t strides[1] = {1};
     NineToothedTensor nt_x{const_cast<void*>(input.data()), shape, strides};

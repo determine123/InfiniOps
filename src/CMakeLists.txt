@@ -518,6 +518,14 @@ if(WITH_ASCEND)
             install(FILES "${INFINIOPS_NT_ASCEND_AOT_DIR}/${_nt_ascend_lib}"
                     DESTINATION "${CMAKE_INSTALL_LIBDIR}")
         endforeach()
+        file(GLOB _nt_ascend_kernels "${INFINIOPS_NT_ASCEND_AOT_DIR}/*.ascendc.so")
+        if(_nt_ascend_kernels)
+            install(FILES ${_nt_ascend_kernels} DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+        endif()
+        set_target_properties(infiniops PROPERTIES
+            BUILD_RPATH "$ORIGIN"
+            INSTALL_RPATH "$ORIGIN"
+        )
     endif()
 
     # Resolve the driver lib dir two levels above the toolkit root.

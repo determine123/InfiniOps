@@ -91,7 +91,7 @@ class Operator<Convolution, Device::Type::kAscend> : public Convolution {
     (void)transposed;
     (void)output_padding;
     (void)groups;
-    auto acl_stream = Runtime<Device::Type::kAscend>::CurrentStream();
+    auto acl_stream = static_cast<aclrtStream>(stream_);
     auto nt_stream = reinterpret_cast<NineToothedStream>(acl_stream);
 
     const uint64_t B = static_cast<uint64_t>(input.shape()[0]);
@@ -142,36 +142,32 @@ class Operator<Convolution, Device::Type::kAscend> : public Convolution {
         aclrtMalloc(&gemm_buf, M * C_out * elem_size, ACL_MEM_MALLOC_NORMAL_ONLY),
         "Ascend Convolution GEMM buffer malloc");
 
-    Tensor packed_t(packed_buf, {M, K}, {static_cast<int64_t>(K), 1},
-                    input.dtype(), input.device());
-    Tensor weight_t(const_cast<void*>(weight.data()), {K, C_out},
-                    {1, static_cast<int64_t>(K)}, weight.dtype(),
-                    weight.device());
-    Tensor gemm_t(gemm_buf, {M, C_out}, {static_cast<int64_t>(C_out), 1},
-                  out.dtype(), out.device());
-    Operator<Gemm, Device::Type::kAscend> gemm_op(packed_t, weight_t, 1.0, 0.0,
-                                                  gemm_t);
-    gemm_op(packed_t, weight_t, 1.0, 0.0, gemm_t);
+    Tensor packed_t(packed_buf, std::vector<uint64_t>{M, K}, input.dtype(),
+                    input.device(), std::vector<int64_t>{static_cast<int64_t>(K), 1});
+    Tensor weight_t(const_cast<void*>(weight.data()), std::vector<uint64_t>{K, C_out},
+                    weight.dtype(), weight.device(),
+                    std::vector<int64_t>{1, static_cast<int64_t>(K)});
+    Tensor gemm_t(gemm_buf, std::vector<uint64_t>{M, C_out}, out.dtype(),
+                  out.device(), std::vector<int64_t>{static_cast<int64_t>(C_out), 1});
+    Gemm::Call(packed_t, weight_t, std::optional<Tensor>{}, std::optional<float>{1.0f}, std::optional<float>{0.0f}, std::optional<int>{}, std::optional<int>{}, gemm_t);
 
     // Optional bias broadcast add [M, C_out] + [1, C_out]
     if (bias.has_value()) {
-      Tensor bias_2d(const_cast<void*>(bias->data()), {1, C_out}, {0, 1},
-                     bias->dtype(), bias->device());
-      Operator<Add, Device::Type::kAscend> add_op(gemm_t, bias_2d, 1.0, gemm_t);
-      add_op(gemm_t, bias_2d, 1.0, gemm_t);
+      Tensor bias_2d(const_cast<void*>(bias->data()), std::vector<uint64_t>{1, C_out},
+                     bias->dtype(), bias->device(), std::vector<int64_t>{0, 1});
+      Add::Call(gemm_t, bias_2d, 1.0, gemm_t);
     }
 
     // Copy/transpose [B, Ho*Wo, C_out] -> out [B, C_out, Ho*Wo] via strided Copy
-    Tensor gemm_3d(gemm_buf, {B, C_out, Ho * Wo},
-                   {static_cast<int64_t>(Ho * Wo * C_out), 1,
-                    static_cast<int64_t>(C_out)},
-                   out.dtype(), out.device());
-    Tensor out_3d(out.data(), {B, C_out, Ho * Wo},
-                  {static_cast<int64_t>(C_out * Ho * Wo),
-                   static_cast<int64_t>(Ho * Wo), 1},
-                  out.dtype(), out.device());
-    Operator<Copy, Device::Type::kAscend> copy_op(gemm_3d, out_3d);
-    copy_op(gemm_3d, out_3d);
+    Tensor gemm_3d(gemm_buf, std::vector<uint64_t>{B, C_out, Ho * Wo},
+                   out.dtype(), out.device(),
+                   std::vector<int64_t>{static_cast<int64_t>(Ho * Wo * C_out), 1,
+                                        static_cast<int64_t>(C_out)});
+    Tensor out_3d(out.data(), std::vector<uint64_t>{B, C_out, Ho * Wo},
+                  out.dtype(), out.device(),
+                  std::vector<int64_t>{static_cast<int64_t>(C_out * Ho * Wo),
+                                       static_cast<int64_t>(Ho * Wo), 1});
+    Copy::Call(gemm_3d, true, out_3d);
 
     ascend::CheckAcl(aclrtSynchronizeStream(acl_stream),
                      "Ascend Convolution scratch sync");

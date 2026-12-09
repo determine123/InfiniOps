@@ -51,7 +51,7 @@ class Operator<LayerNorm, Device::Type::kAscend> : public LayerNorm {
                   Tensor out) const override {
 #ifdef INFINIOPS_ENABLE_NT_ASCEND_3OPS
     auto stream = reinterpret_cast<NineToothedStream>(
-        Runtime<Device::Type::kAscend>::CurrentStream());
+        stream_);
     const uint64_t d = static_cast<uint64_t>(input.shape().back());
     const uint64_t rows = static_cast<uint64_t>(input.numel()) / d;
     uint64_t shape3[3] = {1, rows, d};
