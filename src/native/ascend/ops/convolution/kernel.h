@@ -18,6 +18,11 @@
 #include "operator.h"
 
 #ifdef INFINIOPS_ENABLE_NT_ASCEND_3OPS
+#include <memory>
+#include "base/copy.h"
+#include "native/ascend/ops/add/kernel.h"
+#include "native/ascend/ops/copy/kernel.h"
+#include "native/ascend/ops/gemm/kernel.h"
 #include "nt_pack_patch_embed_ascend.h"
 #endif
 
@@ -149,13 +154,24 @@ class Operator<Convolution, Device::Type::kAscend> : public Convolution {
                     std::vector<int64_t>{1, static_cast<int64_t>(K)});
     Tensor gemm_t(gemm_buf, std::vector<uint64_t>{M, C_out}, out.dtype(),
                   out.device(), std::vector<int64_t>{static_cast<int64_t>(C_out), 1});
-    Gemm::Call(packed_t, weight_t, std::optional<Tensor>{}, std::optional<float>{1.0f}, std::optional<float>{0.0f}, std::optional<int>{}, std::optional<int>{}, gemm_t);
+    std::unique_ptr<Handle> fallback_handle;
+    const Handle* active_handle = handle_ptr_.get();
+    if (!active_handle) {
+      fallback_handle = std::make_unique<Handle>();
+      fallback_handle->set_stream(stream_);
+      fallback_handle->set_workspace(workspace_);
+      fallback_handle->set_workspace_size_in_bytes(workspace_size_in_bytes_);
+      active_handle = fallback_handle.get();
+    }
+    const Config gemm_cfg = Gemm::DefaultConfig(input.device().type());
+    Gemm::Call(*active_handle, gemm_cfg, packed_t, weight_t, std::optional<Tensor>{}, std::optional<float>{1.0f}, std::optional<float>{0.0f}, std::optional<int>{}, std::optional<int>{}, gemm_t);
 
     // Optional bias broadcast add [M, C_out] + [1, C_out]
     if (bias.has_value()) {
       Tensor bias_2d(const_cast<void*>(bias->data()), std::vector<uint64_t>{1, C_out},
                      bias->dtype(), bias->device(), std::vector<int64_t>{0, 1});
-      Add::Call(gemm_t, bias_2d, 1.0, gemm_t);
+      const Config add_cfg = Add::DefaultConfig(input.device().type());
+      Add::Call(*active_handle, add_cfg, gemm_t, bias_2d, 1.0, gemm_t);
     }
 
     // Copy/transpose [B, Ho*Wo, C_out] -> out [B, C_out, Ho*Wo] via strided Copy
@@ -167,7 +183,8 @@ class Operator<Convolution, Device::Type::kAscend> : public Convolution {
                   out.dtype(), out.device(),
                   std::vector<int64_t>{static_cast<int64_t>(C_out * Ho * Wo),
                                        static_cast<int64_t>(Ho * Wo), 1});
-    Copy::Call(gemm_3d, true, out_3d);
+    const Config copy_cfg = Copy::DefaultConfig(input.device().type());
+    Copy::Call(*active_handle, copy_cfg, gemm_3d, true, out_3d);
 
     ascend::CheckAcl(aclrtSynchronizeStream(acl_stream),
                      "Ascend Convolution scratch sync");
