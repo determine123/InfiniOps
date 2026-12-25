@@ -162,6 +162,7 @@ if(WITH_NVIDIA)
     list(FILTER NVIDIA_SOURCES EXCLUDE REGEX "/ops/flash_attn_with_kvcache/")
     list(FILTER NVIDIA_SOURCES EXCLUDE REGEX "/ops/flash_attn_varlen_func/")
     list(FILTER NVIDIA_SOURCES EXCLUDE REGEX "/ops/flash_common\\.cc$")
+    list(FILTER NVIDIA_SOURCES EXCLUDE REGEX "/ninetoothed_aot/")
 
     # The CUTLASS INT8 Tensor Core kernel needs SM75 device compilation. Scope
     # the extra code objects to this provider source so other CUDA operators
@@ -181,12 +182,45 @@ if(WITH_NVIDIA)
     if(BUILD_NVIDIA_FLASH_INFERENCE)
         include("${PROJECT_SOURCE_DIR}/cmake/NativeFlashAttention.cmake")
         infiniops_add_native_flash(infiniops_native_flash)
-        target_link_libraries(infiniops PRIVATE infiniops_native_flash)
+        target_link_libraries(infiniops PRIVATE infiniops_native_flash CUDA::cuda_driver)
     endif()
 
     target_compile_definitions(infiniops PUBLIC WITH_NVIDIA=1)
     target_sources(infiniops PRIVATE ${NVIDIA_SOURCES})
     target_link_libraries(infiniops PRIVATE nvidia::cutlass::cutlass)
+
+    set(_nt_aot_dir "${CMAKE_CURRENT_SOURCE_DIR}/native/cuda/ninetoothed_aot")
+    file(GLOB _nt_conv_sources CONFIGURE_DEPENDS
+        "${_nt_aot_dir}/pack_patch_embed_r14/*.cpp"
+        "${_nt_aot_dir}/conv2d_r18/nt_conv2d_r18_dispatch.cpp"
+        "${_nt_aot_dir}/conv2d_r18/nt_conv2d_*.c")
+    add_library(infiniops_nt_conv2d OBJECT ${_nt_conv_sources})
+    set_target_properties(infiniops_nt_conv2d PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_compile_features(infiniops_nt_conv2d PRIVATE cxx_std_17)
+    target_include_directories(infiniops_nt_conv2d PRIVATE
+        "${_nt_aot_dir}"
+        "${_nt_aot_dir}/pack_patch_embed_r14"
+        "${_nt_aot_dir}/conv2d_r18")
+    target_link_libraries(infiniops_nt_conv2d PRIVATE CUDA::cuda_driver)
+    target_include_directories(infiniops PRIVATE
+        "${_nt_aot_dir}"
+        "${_nt_aot_dir}/pack_patch_embed_r14"
+        "${_nt_aot_dir}/conv2d_r18")
+    target_link_libraries(infiniops PRIVATE infiniops_nt_conv2d CUDA::cuda_driver)
+
+    file(GLOB _nt_add_sources CONFIGURE_DEPENDS
+        "${_nt_aot_dir}/add_r16/nt_add_r16_dispatch.cpp"
+        "${_nt_aot_dir}/add_r16/nt_add_*.c")
+    add_library(infiniops_nt_add OBJECT ${_nt_add_sources})
+    set_target_properties(infiniops_nt_add PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_compile_features(infiniops_nt_add PRIVATE cxx_std_17)
+    target_include_directories(infiniops_nt_add PRIVATE
+        "${_nt_aot_dir}/add_r16")
+    target_link_libraries(infiniops_nt_add PRIVATE CUDA::cuda_driver)
+    target_include_directories(infiniops PRIVATE
+        "${_nt_aot_dir}/add_r16")
+    target_link_libraries(infiniops PRIVATE infiniops_nt_add CUDA::cuda_driver)
+
 
     target_link_libraries(infiniops PUBLIC CUDA::cudart CUDA::cublas CUDA::cublasLt CUDA::cuda_driver)
 

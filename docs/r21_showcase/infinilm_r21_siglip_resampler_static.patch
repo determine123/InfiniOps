@@ -1,0 +1,182 @@
+diff --git a/csrc/layers/attention/backends/static_attn.cpp b/csrc/layers/attention/backends/static_attn.cpp
+index 31e5bb7..6aca2e9 100644
+--- a/csrc/layers/attention/backends/static_attn.cpp
++++ b/csrc/layers/attention/backends/static_attn.cpp
+@@ -7,6 +7,7 @@
+ #include "runtime/runtime.hpp"
+ #include <algorithm>
+ #include <base/flash_attn_varlen_func.h>
++#include <base/flash_attn_with_kvcache.h>
+ #include <base/gemm.h>
+ #include <base/reshape_and_cache_flash.h>
+ #include <cstring>
+@@ -214,15 +215,10 @@ infinilm::runtime::Tensor StaticAttentionImpl::forward(const AttentionLayer &lay
+             static_cast<int64_t>(seq_len), static_cast<int64_t>(total_seq_len),
+             0.0, std::optional<double>{scale_}, true, window_size, 0.0, false, false,
+             out, std::optional<infinilm::runtime::Tensor>{}, std::optional<infinilm::runtime::Tensor>{});
+-        const bool supported = finite_window || std::apply([&](const auto &...args) {
+-                                   return infini::ops::FlashAttnVarlenFunc::CanMake(
+-                                       config, infinilm::execution::detail::view(args)...);
+-                               },
+-                                                           arguments);
++        const bool supported = false;
+         if (supported) {
+             std::apply([&](const auto &...args) {
+-                infinilm::execution::submit<infini::ops::FlashAttnVarlenFunc>(
+-                    runtime, infinilm::execution::RecordingPolicy::DeviceOnly, config, args...);
++                throw std::runtime_error("FlashAttn unavailable in this InfiniOps build");
+             },
+                        arguments);
+             INFINILM_TRACE_OP(MultiheadAttentionVarlen, out);
+@@ -230,6 +226,36 @@ infinilm::runtime::Tensor StaticAttentionImpl::forward(const AttentionLayer &lay
+         }
+     }
+ 
++    if (seq_len >= 1 && kv_quant_scheme_ == infinilm::quantization::KVQuantAlgo::NONE
++        && head_dim_ == value_head_dim
++        && window_size.size() == 2 && window_size[0] == -1 && window_size[1] == -1
++        && total_seq_len >= seq_len) {
++        auto fa_k = k_total->permute({0, 2, 1, 3});
++        auto fa_v = v_total->permute({0, 2, 1, 3});
++        auto fa_out = infinilm::runtime::Tensor::empty(runtime, q_rope->shape(), q_rope->dtype());
++        const auto fa_config = infini::ops::FlashAttnWithKvcache::DefaultConfig(runtime.device().type());
++        const std::optional<infinilm::runtime::Tensor> fa_none;
++        const std::optional<infini::ops::Tensor> fa_ops_none;
++        if (infini::ops::FlashAttnWithKvcache::CanMake(
++                fa_config,
++                infinilm::execution::detail::view(q_rope),
++                infinilm::execution::detail::view(fa_k),
++                infinilm::execution::detail::view(fa_v),
++                fa_ops_none, fa_ops_none, fa_ops_none, fa_ops_none,
++                fa_ops_none, fa_ops_none, fa_ops_none, fa_ops_none, fa_ops_none,
++                std::optional<double>{scale_}, true, window_size, double{0.0},
++                true, int64_t{0}, false, infinilm::execution::detail::view(fa_out), fa_ops_none)) {
++            infinilm::execution::submit<infini::ops::FlashAttnWithKvcache>(
++                runtime, infinilm::execution::RecordingPolicy::DeviceOnly, fa_config,
++                q_rope, fa_k, fa_v, fa_none, fa_none, fa_none, fa_none,
++                fa_none, fa_none, fa_none, fa_none, fa_none, std::optional<double>{scale_},
++                true, window_size, double{0.0}, true, int64_t{0}, false,
++                fa_out, fa_none);
++            INFINILM_TRACE_OP(MhaKVCache, fa_out);
++            return fa_out->view({batch_size, seq_len, num_heads_ * value_head_dim});
++        }
++    }
++
+     // Compute attention.
+     size_t ngroup = num_heads_ / num_kv_heads_;
+     auto Q = q_reshaped->contiguous(runtime)->view({batch_size * num_kv_heads_, ngroup * seq_len, head_dim_});
+@@ -380,15 +406,7 @@ bool StaticAttentionImpl::use_cache_decode_(
+         infini::ops::FlashAttnWithKvcacheConfig kv_config(static_cast<int64_t>(kv_bound));
+         kv_config.set_implementation_index(infini::ops::Config::kAutomaticImplementation);
+         const std::optional<infini::ops::Tensor> kv_none;
+-        attention_supported = infini::ops::FlashAttnWithKvcache::CanMake(
+-            kv_config, infinilm::execution::detail::view(q),
+-            infinilm::execution::detail::view(k_cache), infinilm::execution::detail::view(v_cache),
+-            kv_none, kv_none, kv_none, kv_none,
+-            std::optional<infini::ops::Tensor>{infinilm::execution::detail::view(lengths)},
+-            kv_none, kv_none,
+-            std::optional<infini::ops::Tensor>{infinilm::execution::detail::view(blocks)},
+-            kv_none, std::optional<double>{scale_}, true, window_size, double{0.0}, true,
+-            int64_t{0}, false, infinilm::execution::detail::view(out), kv_none);
++        attention_supported = false;
+     }
+     choice.fused = attention_supported
+                 && [&]() {
+@@ -458,13 +476,7 @@ infinilm::runtime::Tensor StaticAttentionImpl::forward_decode_(
+     infini::ops::FlashAttnWithKvcacheConfig kv_config(kv_bound);
+     kv_config.set_implementation_index(infini::ops::Config::kAutomaticImplementation);
+     const std::optional<infinilm::runtime::Tensor> kv_none;
+-    infinilm::execution::submit<infini::ops::FlashAttnWithKvcache>(
+-        runtime, infinilm::execution::RecordingPolicy::DeviceOnly, kv_config,
+-        kv_query, k_cache, v_cache, kv_none, kv_none, kv_none, kv_none,
+-        std::optional<infinilm::runtime::Tensor>{attn_metadata.total_sequence_lengths.value()}, kv_none, kv_none,
+-        std::optional<infinilm::runtime::Tensor>{attn_metadata.block_tables.value()}, kv_none,
+-        std::optional<double>{scale_}, true, kv_window, double{0.0}, true,
+-        int64_t{0}, false, kv_output, kv_none);
++    throw std::runtime_error("FlashAttn unavailable in this InfiniOps build");
+     INFINILM_TRACE_OP(MhaKVCache, kv_output);
+ 
+     return output->view({query->size(0), 1, num_heads_ * head_dim_});
+diff --git a/csrc/models/minicpmv/resampler.cpp b/csrc/models/minicpmv/resampler.cpp
+index ff6aff0..0d46bce 100644
+--- a/csrc/models/minicpmv/resampler.cpp
++++ b/csrc/models/minicpmv/resampler.cpp
+@@ -256,13 +256,22 @@ infinilm::runtime::Tensor Resampler::forward(infinilm::runtime::Runtime &runtime
+     }
+     kv = ln_kv_->forward(runtime, kv);
+ 
+-    // Build positional embeddings on CPU
++    // Zero-pad positional embeddings asynchronously on device only when any patch is smaller than seq_len.
+     const auto *tgt_sizes_ptr = target_values.data();
++    bool needs_zero_pad = false;
++    for (size_t b = 0; b < batch_size; ++b) {
++        const size_t grid_elems = static_cast<size_t>(tgt_sizes_ptr[b * 2]) * static_cast<size_t>(tgt_sizes_ptr[b * 2 + 1]);
++        if (grid_elems < seq_len) {
++            needs_zero_pad = true;
++            break;
++        }
++    }
+     auto pos_embeddings = infinilm::runtime::Tensor::empty(runtime, kv->shape(), kv->dtype());
+-    auto zero_owner = std::make_shared<std::vector<unsigned char>>(pos_embeddings->nbytes(), 0);
+-    auto zero_host = infinilm::runtime::Tensor::from_blob(zero_owner->data(), kv->shape(), kv->dtype(), cpu, zero_owner);
+-    pos_embeddings->copy_from(runtime, zero_host);
+-    runtime.syncStream();
++    if (needs_zero_pad && pos_embeddings->nbytes() != 0) {
++        infinilm::execution::submit<infini::ops::Fill>(
++            runtime, infini::ops::Fill::DefaultConfig(runtime.device().type()),
++            pos_embeddings, 0.0, pos_embeddings);
++    }
+ 
+     for (size_t b = 0; b < batch_size; ++b) {
+ 
+diff --git a/csrc/models/minicpmv/siglip_vision.cpp b/csrc/models/minicpmv/siglip_vision.cpp
+index 97b66f8..e993495 100644
+--- a/csrc/models/minicpmv/siglip_vision.cpp
++++ b/csrc/models/minicpmv/siglip_vision.cpp
+@@ -217,24 +217,42 @@ infinilm::runtime::Tensor SiglipAttention::forward(infinilm::runtime::Runtime &r
+     auto k = qkv->narrow({{2, num_heads_, num_heads_}});
+     auto v = qkv->narrow({{2, num_heads_ * 2, num_heads_}});
+ 
+-    if (attention_backend == infinilm::backends::AttentionBackend::FLASH_ATTN) {
++    const auto mha_config = infini::ops::FlashAttnWithKvcache::DefaultConfig(runtime.device().type());
++    const std::optional<infinilm::runtime::Tensor> mha_none;
++    const std::optional<infini::ops::Tensor> mha_ops_none;
++    const std::vector<int64_t> mha_window{-1, -1};
++    const bool use_flash_attn =
++        (attention_backend == infinilm::backends::AttentionBackend::FLASH_ATTN
++         || attention_backend == infinilm::backends::AttentionBackend::Default)
++        && !attention_mask.has_value()
++        && infini::ops::FlashAttnWithKvcache::CanMake(
++               mha_config,
++               infinilm::execution::detail::view(q),
++               infinilm::execution::detail::view(k),
++               infinilm::execution::detail::view(v),
++               mha_ops_none, mha_ops_none, mha_ops_none, mha_ops_none,
++               mha_ops_none, mha_ops_none, mha_ops_none, mha_ops_none, mha_ops_none,
++               std::optional<double>{scale_}, false, mha_window, double{0.0},
++               true, int64_t{0}, false, infinilm::execution::detail::view(q), mha_ops_none);
++
++    if (use_flash_attn) {
+         const infinilm::runtime::Tensor mha_query = q;
+         const infinilm::runtime::Tensor mha_key = k;
+         const infinilm::runtime::Tensor mha_value = v;
+         auto mha_output = infinilm::runtime::Tensor::empty(runtime, mha_query->shape(), mha_query->dtype());
+         {
+-            const auto mha_config = infini::ops::FlashAttnWithKvcache::DefaultConfig(runtime.device().type());
+-            const std::optional<infinilm::runtime::Tensor> mha_none;
+             infinilm::execution::submit<infini::ops::FlashAttnWithKvcache>(
+                 runtime, infinilm::execution::RecordingPolicy::AllowHostReplay, mha_config,
+                 mha_query, mha_key, mha_value, mha_none, mha_none, mha_none, mha_none,
+                 mha_none, mha_none, mha_none, mha_none, mha_none, std::optional<double>{scale_},
+-                false, std::vector<int64_t>{-1, -1}, double{0.0}, true, int64_t{0}, false,
++                false, mha_window, double{0.0}, true, int64_t{0}, false,
+                 mha_output, mha_none);
+             INFINILM_TRACE_OP(MultiheadAttention, mha_output);
+         }
+         auto out = mha_output->view({batch_size, seq_len, num_heads_ * head_dim_});
+         return out_proj_->forward(runtime, out);
++    } else if (attention_backend == infinilm::backends::AttentionBackend::FLASH_ATTN) {
++        throw std::runtime_error("FlashAttn unavailable in this InfiniOps build");
+     } else {
+         auto q_reshaped = q->view({batch_size, seq_len, num_heads_, head_dim_})->permute({0, 2, 1, 3})->contiguous(runtime);
+         auto k_reshaped = k->view({batch_size, seq_len, num_heads_, head_dim_})->permute({0, 2, 1, 3})->contiguous(runtime);

@@ -14,6 +14,9 @@
 #include "native/cuda/kernel_commons.cuh"
 #include "native/cuda/ops/add/kernel.cuh"
 #include "native/cuda/runtime_utils.h"
+#ifdef WITH_NVIDIA
+#include "nt_add_r16.h"
+#endif
 
 namespace infini::ops {
 
@@ -22,7 +25,16 @@ class CudaAdd : public Add {
  public:
   CudaAdd(const Tensor input, const Tensor other, const double alpha,
           Tensor out)
-      : Add{input, other, alpha, out} {
+      : Add{input, other, alpha, out}, init_alpha_{alpha} {
+#ifdef WITH_NVIDIA
+    if constexpr (Backend::kDeviceType == Device::Type::kNvidia) {
+      nt_use_r16_ = InitNtFastPath();
+    }
+#endif
+    if (nt_use_r16_) {
+      return;
+    }
+
     const size_t shape_size = ndim_ * sizeof(*d_input_shape_);
     const size_t strides_size = ndim_ * sizeof(*d_input_strides_);
     const size_t metadata_size = 3 * (shape_size + strides_size);
@@ -72,14 +84,38 @@ class CudaAdd : public Add {
     [[maybe_unused]] HostRangeScope host_range_backend_submit{
         HostRangeLayer::kBackendSubmit};
 
+    auto cuda_stream =
+        static_cast<typename Backend::Stream>(stream_ ? stream_ : 0);
+
+#ifdef WITH_NVIDIA
+    if constexpr (Backend::kDeviceType == Device::Type::kNvidia) {
+      if (nt_use_r16_) {
+        if (alpha != 1.0) {
+          throw std::runtime_error("R16 nt_add_r16 alpha mismatch after guard");
+        }
+        const void* x_ptr = nt_swap_xy_ ? other.data() : input.data();
+        const void* y_ptr = nt_swap_xy_ ? input.data() : other.data();
+        const int is_bf16 = (out_type_ == DataType::kBFloat16) ? 1 : 0;
+        const int rc = nt_add_r16_launch(
+            static_cast<void*>(cuda_stream), is_bf16,
+            nt_M_, nt_N_,
+            x_ptr, nt_N_,
+            y_ptr, nt_ys0_,
+            out.data(), nt_N_);
+        if (rc != 0) {
+          throw std::runtime_error("R16 nt_add_r16_launch failed");
+        }
+        return;
+      }
+    }
+#endif
+
     DispatchFunc<AllTypes, AllCudaBlockSizes>(
         {static_cast<int64_t>(out_type_), block_size_},
         [&](auto list_tag) {
           using T = TypeMapType<Backend::kDeviceType, ListGet<0>(list_tag)>;
           constexpr int kBlockSize = ListGet<1>(list_tag);
 
-          auto cuda_stream =
-              static_cast<typename Backend::Stream>(stream_ ? stream_ : 0);
           dim3 blockDims(
               std::min(static_cast<Tensor::Size>(block_size_), output_size_));
           dim3 gridDims(utils::CeilDiv(output_size_, blockDims.x));
@@ -99,6 +135,94 @@ class CudaAdd : public Add {
   }
 
  private:
+#ifdef WITH_NVIDIA
+  bool MatchContiguousSuffixBroadcast(const Tensor::Strides& b_strides,
+                                      int64_t& out_M, int64_t& out_N) const {
+    if (ndim_ == 0) return false;
+    // Find largest leading prefix [0..split-1] whose strides are all 0 while [split..ndim_-1] matches contiguous out_strides_.
+    std::size_t split = 0;
+    while (split < ndim_ && b_strides[split] == 0) {
+      ++split;
+    }
+    if (split == ndim_) {
+      // Pure scalar broadcast (single element broadcast across entire tensor): skip here.
+      return false;
+    }
+    for (std::size_t d = split; d < ndim_; ++d) {
+      if (out_shape_[d] != 1 && b_strides[d] != out_strides_[d]) {
+        return false;
+      }
+    }
+    int64_t M = 1;
+    for (std::size_t d = 0; d < split; ++d) {
+      M *= static_cast<int64_t>(out_shape_[d]);
+    }
+    int64_t N = 1;
+    for (std::size_t d = split; d < ndim_; ++d) {
+      N *= static_cast<int64_t>(out_shape_[d]);
+    }
+    if (M <= 1) return false;
+    out_M = M;
+    out_N = N;
+    return true;
+  }
+
+  bool InitNtFastPath() {
+    if (init_alpha_ != 1.0) return false;
+    if (output_size_ < 65536 || ndim_ == 0) return false;
+    if (!is_out_contiguous_) return false;
+    if (out_type_ != DataType::kBFloat16 && out_type_ != DataType::kFloat16) {
+      return false;
+    }
+    if (input_type_ != out_type_ || other_type_ != out_type_) {
+      return false;
+    }
+    if (is_input_contiguous_ && is_other_contiguous_) {
+      int64_t last_n = static_cast<int64_t>(out_shape_.back());
+      int64_t N = last_n;
+      if (N < 512 && (output_size_ % 4096) == 0) {
+        N = 4096;
+      }
+      if (N <= 0 || (static_cast<int64_t>(output_size_) % N) != 0) {
+        return false;
+      }
+      nt_swap_xy_ = false;
+      nt_M_ = static_cast<int64_t>(output_size_) / N;
+      nt_N_ = N;
+      nt_ys0_ = N;
+      return true;
+    }
+    if (is_input_contiguous_) {
+      int64_t M = 0, N = 0;
+      if (MatchContiguousSuffixBroadcast(other_strides_, M, N)) {
+        nt_swap_xy_ = false;
+        nt_M_ = M;
+        nt_N_ = N;
+        nt_ys0_ = 0;
+        return true;
+      }
+    }
+    if (is_other_contiguous_) {
+      int64_t M = 0, N = 0;
+      if (MatchContiguousSuffixBroadcast(input_strides_, M, N)) {
+        nt_swap_xy_ = true;
+        nt_M_ = M;
+        nt_N_ = N;
+        nt_ys0_ = 0;
+        return true;
+      }
+    }
+    return false;
+  }
+#endif
+
+  const double init_alpha_{1.0};
+  bool nt_use_r16_{false};
+  bool nt_swap_xy_{false};
+  int64_t nt_M_{0};
+  int64_t nt_N_{0};
+  int64_t nt_ys0_{0};
+
   const int block_size_ =
       RuntimeUtils<Backend::kDeviceType>::GetOptimalBlockSize();
   CudaDeviceBuffer<Backend> metadata_;

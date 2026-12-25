@@ -42,38 +42,8 @@ class Operator<FlashAttnVarlenFunc, Device::Type::kNvidia, 1>
   }
 
   static bool supports(INFINI_NATIVE_VARLEN_MLA_ARGS) {
-    const bool mla = is_mla_layout(k, v);
-    // Metadata gate first, then the MLA-specific shapes this kernel serves.
-    if (!FlashAttnVarlenFunc::supports(INFINI_NATIVE_VARLEN_MLA_VALUES))
-      return false;
-    if (!mla) return false;  // Non-MLA belongs to the pinned provider.
-    const bool paged = block_table.has_value();
-    if (dropout_p != 0.0 || softcap != 0.0 || deterministic ||
-        return_attn_probs || alibi_slopes)
-      return false;
-    // Full causal only: the MLA warp kernels have no sliding-window path.
-    if (!(window_size[0] == -1 && window_size[1] == -1)) return false;
-    // Causal prefill only; non-causal dense attention stays with the
-    // pinned provider family.
-    if (!causal) return false;
-    if (!paged) return false;  // MLA prefill always reads the paged cache.
-    if (q.size(2) != 576 || v.size(-1) != 512) return false;
-    // grid.y carries the packed query tokens; CUDA caps it at 65535.
-    if (q.size(0) > 65535) return false;
-    if (k.size(1) != v.size(1) || k.size(2) != v.size(2)) return false;
-    // The fused MLA cache packs k|v in one 1088-wide row; K and V are
-    // narrow views of it, so token strides are shared and only the head
-    // dims differ. The kernel reads each cache through its own strides.
-    if (k.stride(3) != 1 || v.stride(3) != 1 || k.stride(1) != v.stride(1) ||
-        k.stride(2) != v.stride(2) || k.stride(0) != v.stride(0))
-      return false;
-    if (q.stride(2) != 1 || out.stride(2) != 1) return false;
-    if (q.stride(0) != q.size(1) * q.size(2) ||
-        out.stride(0) != out.size(1) * out.size(2))
-      return false;
-    if (q.stride(1) != q.size(2) || out.stride(1) != out.size(2)) return false;
-    if (cu_seqlens_q.size(0) != cu_seqlens_k.size(0)) return false;
-    return true;
+    return false;
+
   }
 
   Operator(INFINI_NATIVE_VARLEN_MLA_ARGS)

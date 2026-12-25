@@ -1,0 +1,192 @@
+{
+  "needle4096": {
+    "TRUE_R0": {
+      "ttft_ms": 555.72,
+      "itl_ms": 12.18,
+      "tok_s": 82.08,
+      "total_ms": 641.12,
+      "ids": [
+        22,
+        19,
+        17,
+        24
+      ],
+      "raw_ids": "22,19,17,24",
+      "loaded": "LOADED ['/data/work/build/InfiniOps-release/src/libinfiniops.so', '/data/work/r9_r14b_combined/eval/r0_shadow/_infinilm.cpython-312-x86_64-linux-gnu.so']",
+      "has_7429": true
+    },
+    "runs": [
+      {
+        "R20": {
+          "ttft_ms": 277.7,
+          "itl_ms": 12.12,
+          "tok_s": 82.53,
+          "total_ms": 362.58,
+          "ids": [
+            22,
+            19,
+            17,
+            24
+          ],
+          "raw_ids": "22,19,17,24",
+          "loaded": "LOADED ['/data/work/r19_causal_fa/_infinilm.cpython-312-x86_64-linux-gnu.so', '/data/work/r20_cgqa_prune/libinfiniops_r20_nt.so']",
+          "has_7429": true
+        },
+        "R21": {
+          "ttft_ms": 277.87,
+          "itl_ms": 10.51,
+          "tok_s": 95.14,
+          "total_ms": 351.55,
+          "ids": [
+            22,
+            19,
+            17,
+            24
+          ],
+          "raw_ids": "22,19,17,24",
+          "loaded": "LOADED ['/data/work/r21_flash_decode/_infinilm.cpython-312-x86_64-linux-gnu.so', '/data/work/r21_flash_decode/libinfiniops_r21_nt.so']",
+          "has_7429": true
+        },
+        "parity_vs_r20": "N0",
+        "parity_vs_true_r0": "N0"
+      },
+      {
+        "R21": {
+          "ttft_ms": 277.7,
+          "itl_ms": 10.47,
+          "tok_s": 95.51,
+          "total_ms": 351.05,
+          "ids": [
+            22,
+            19,
+            17,
+            24
+          ],
+          "raw_ids": "22,19,17,24",
+          "loaded": "LOADED ['/data/work/r21_flash_decode/_infinilm.cpython-312-x86_64-linux-gnu.so', '/data/work/r21_flash_decode/libinfiniops_r21_nt.so']",
+          "has_7429": true
+        },
+        "R20": {
+          "ttft_ms": 277.8,
+          "itl_ms": 12.16,
+          "tok_s": 82.24,
+          "total_ms": 363.03,
+          "ids": [
+            22,
+            19,
+            17,
+            24
+          ],
+          "raw_ids": "22,19,17,24",
+          "loaded": "LOADED ['/data/work/r19_causal_fa/_infinilm.cpython-312-x86_64-linux-gnu.so', '/data/work/r20_cgqa_prune/libinfiniops_r20_nt.so']",
+          "has_7429": true
+        },
+        "parity_vs_r20": "N0",
+        "parity_vs_true_r0": "N0"
+      }
+    ],
+    "r20_avg_ttft": 277.75,
+    "r21_avg_ttft": 277.78499999999997,
+    "r20_avg_total": 362.80499999999995,
+    "r21_avg_total": 351.3,
+    "r20_avg_itl": 12.14,
+    "r21_avg_itl": 10.49,
+    "itl_speedup_vs_r20": 1.1573,
+    "itl_speedup_vs_true_r0": 1.1611
+  },
+  "needle4096_gen64": {
+    "TRUE_R0": {
+      "ttft_ms": 555.08,
+      "itl_ms": 11.99,
+      "tok_s": 83.38,
+      "total_ms": 1310.78,
+      "ids": [
+        22,
+        19,
+        17,
+        24
+      ],
+      "raw_ids": "22,19,17,24",
+      "loaded": "LOADED ['/data/work/build/InfiniOps-release/src/libinfiniops.so', '/data/work/r9_r14b_combined/eval/r0_shadow/_infinilm.cpython-312-x86_64-linux-gnu.so']",
+      "has_7429": true
+    },
+    "runs": [
+      {
+        "R20": {
+          "ttft_ms": 278.11,
+          "itl_ms": 11.98,
+          "tok_s": 83.5,
+          "total_ms": 1032.68,
+          "ids": [
+            22,
+            19,
+            17,
+            24
+          ],
+          "raw_ids": "22,19,17,24",
+          "loaded": "LOADED ['/data/work/r19_causal_fa/_infinilm.cpython-312-x86_64-linux-gnu.so', '/data/work/r20_cgqa_prune/libinfiniops_r20_nt.so']",
+          "has_7429": true
+        },
+        "R21": {
+          "ttft_ms": 277.94,
+          "itl_ms": 10.46,
+          "tok_s": 95.63,
+          "total_ms": 936.88,
+          "ids": [
+            22,
+            19,
+            17,
+            24
+          ],
+          "raw_ids": "22,19,17,24",
+          "loaded": "LOADED ['/data/work/r21_flash_decode/_infinilm.cpython-312-x86_64-linux-gnu.so', '/data/work/r21_flash_decode/libinfiniops_r21_nt.so']",
+          "has_7429": true
+        },
+        "parity_vs_r20": "N0",
+        "parity_vs_true_r0": "N0"
+      },
+      {
+        "R21": {
+          "ttft_ms": 277.58,
+          "itl_ms": 10.47,
+          "tok_s": 95.54,
+          "total_ms": 937.1,
+          "ids": [
+            22,
+            19,
+            17,
+            24
+          ],
+          "raw_ids": "22,19,17,24",
+          "loaded": "LOADED ['/data/work/r21_flash_decode/_infinilm.cpython-312-x86_64-linux-gnu.so', '/data/work/r21_flash_decode/libinfiniops_r21_nt.so']",
+          "has_7429": true
+        },
+        "R20": {
+          "ttft_ms": 277.89,
+          "itl_ms": 11.98,
+          "tok_s": 83.45,
+          "total_ms": 1033.01,
+          "ids": [
+            22,
+            19,
+            17,
+            24
+          ],
+          "raw_ids": "22,19,17,24",
+          "loaded": "LOADED ['/data/work/r19_causal_fa/_infinilm.cpython-312-x86_64-linux-gnu.so', '/data/work/r20_cgqa_prune/libinfiniops_r20_nt.so']",
+          "has_7429": true
+        },
+        "parity_vs_r20": "N0",
+        "parity_vs_true_r0": "N0"
+      }
+    ],
+    "r20_avg_ttft": 278.0,
+    "r21_avg_ttft": 277.76,
+    "r20_avg_total": 1032.845,
+    "r21_avg_total": 936.99,
+    "r20_avg_itl": 11.98,
+    "r21_avg_itl": 10.465,
+    "itl_speedup_vs_r20": 1.1448,
+    "itl_speedup_vs_true_r0": 1.1457
+  }
+}

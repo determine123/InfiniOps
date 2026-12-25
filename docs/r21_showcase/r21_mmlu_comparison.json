@@ -1,0 +1,35 @@
+{
+  "scores": {
+    "R0": 34,
+    "R19": 36,
+    "R20": 36,
+    "R21": 35,
+    "hf_bf16_sdpa": 34,
+    "hf_fp16_sdpa": 36,
+    "hf_bf16_eager": 25
+  },
+  "r21_vs_r20": {
+    "pred_diffs": 2,
+    "tok_diffs": 12
+  },
+  "r21_vs_r19": {
+    "pred_diffs": 7,
+    "tok_diffs": 20
+  },
+  "r21_vs_r0": {
+    "pred_diffs": 25,
+    "tok_diffs": 48
+  },
+  "r21_vs_hf_bf16_sdpa": {
+    "pred_diffs": 2,
+    "tok_diffs": 5
+  },
+  "r21_vs_hf_fp16_sdpa": {
+    "pred_diffs": 1,
+    "tok_diffs": 10
+  },
+  "r21_vs_hf_bf16_eager": {
+    "pred_diffs": 35,
+    "tok_diffs": 60
+  }
+}

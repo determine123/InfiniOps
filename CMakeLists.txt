@@ -219,6 +219,7 @@ if(WITH_MOORE)
     set(CMAKE_C_COMPILER "${CMAKE_CURRENT_SOURCE_DIR}/scripts/mcc_wrapper.sh")
     set(CMAKE_CXX_COMPILER "${CMAKE_CURRENT_SOURCE_DIR}/scripts/mcc_wrapper.sh")
 endif()
+enable_language(C)
 enable_language(CXX)
 
 if(BUILD_NVIDIA_FLASH_INFERENCE AND NOT WITH_NVIDIA)
